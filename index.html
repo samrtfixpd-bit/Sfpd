@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070d19" />
+  <title>SmartFix Parts Dealer — Live Firebase Console</title>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root{
+      --bg:#070d19;--panel:#0e1628;--panel2:#16223a;--border:#243554;
+      --text:#f8fafc;--muted:#94a3b8;--gold:#f59e0b;--blue:#38bdf8;--green:#22c55e;--red:#ef4444;
+    }
+    *{box-sizing:border-box;margin:0;padding:0;font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;touch-action:manipulation;}
+    html,body{background:var(--bg);color:var(--text);min-height:100dvh;overflow-x:hidden;}
+    .top{position:sticky;top:0;z-index:50;background:rgba(14,22,40,.96);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+    .brand{display:flex;align-items:center;gap:10px;}
+    .logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--gold),#d97706);color:#070d19;font-weight:900;display:grid;place-items:center;flex-shrink:0;}
+    .btn{border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 12px;min-height:40px;font-size:.82rem;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+    .btn-gold{background:var(--gold);color:#080d17;border:none;}
+    .btn-blue{background:var(--blue);color:#051221;border:none;}
+    .btn-green{background:var(--green);color:#05190d;border:none;}
+    .btn-red{background:rgba(239,68,68,.16);color:#fca5a5;border:1px solid rgba(239,68,68,.4);}
+    .wrap{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px;}
+    .hero{background:radial-gradient(circle at top right,rgba(245,158,11,.16),transparent 45%),var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px;display:grid;gap:14px;}
+    .hero h1{font-size:clamp(1.45rem,4vw,2.2rem);line-height:1.15;}
+    .hero p{color:var(--muted);font-size:.94rem;max-width:760px;}
+    .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;}
+    .feat{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px;}
+    .feat strong{display:block;color:var(--gold);margin-bottom:4px;font-size:.95rem;}
+    .feat span{color:var(--muted);font-size:.83rem;line-height:1.45;}
+    .login-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;}
+    .card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px;}
+    .card h2,.card h3{margin-bottom:10px;font-size:1.02rem;}
+    input,select{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px;min-height:42px;font-size:.88rem;margin-bottom:8px;}
+    .portal{display:none;gap:14px;} .portal.active{display:grid;}
+    .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;} @media(min-width:820px){.kpis{grid-template-columns:repeat(4,1fr);}}
+    .kpi{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px;}
+    .kpi span{font-size:.7rem;color:var(--muted);text-transform:uppercase;} .kpi strong{display:block;font-size:1.25rem;margin-top:4px;}
+    .row-card{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;}
+    .badge{padding:3px 9px;border-radius:999px;font-size:.72rem;font-weight:800;}
+    .b-Placed{background:rgba(148,163,184,.2);color:#e2e8f0;}
+    .b-Approved{background:rgba(245,158,11,.18);color:var(--gold);}
+    .b-Dispatched{background:rgba(56,189,248,.18);color:var(--blue);}
+    .b-Received{background:rgba(34,197,94,.18);color:var(--green);}
+    .b-Active{background:rgba(34,197,94,.18);color:var(--green);}
+    .b-Suspended{background:rgba(239,68,68,.18);color:#fca5a5;}
+    .grid-slots{display:grid;grid-template-columns:1fr;gap:8px;} @media(min-width:680px){.grid-slots{grid-template-columns:repeat(2,1fr);}}
+    .slot{background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:8px;display:grid;grid-template-columns:34px 1fr 76px;gap:6px;align-items:center;}
+    .slot input{margin:0;}
+    .item-edit{display:grid;grid-template-columns:1fr 70px 90px 90px;gap:6px;margin-top:6px;} @media(max-width:640px){.item-edit{grid-template-columns:1fr 1fr;}}
+    .item-edit input{margin:0;}
+    .table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;}
+    table{width:100%;border-collapse:collapse;font-size:.82rem;min-width:600px;}
+    th,td{padding:8px;border-bottom:1px solid var(--border);text-align:left;} th{background:#0b1323;color:var(--muted);}
+    .bill-link{color:var(--blue);text-decoration:underline;cursor:pointer;font-weight:700;}
+    .toast{position:fixed;bottom:16px;right:16px;z-index:99;background:#0f172a;border:1px solid var(--gold);color:var(--text);padding:10px 14px;border-radius:12px;font-size:.84rem;display:none;}
+    .green{color:var(--green);} .blue{color:var(--blue);} .gold{color:var(--gold);} .red{color:var(--red);}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo">SF</div>
+      <div>
+        <strong>SmartFix Parts Dealer</strong>
+        <div style="font-size:.72rem;color:var(--muted)" id="sessionLabel">Connecting Firestore (smartfix-pd)...</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a class="btn btn-green" href="tel:+919046356631">📞 9046356631</a>
+      <a class="btn" href="https://wa.me/919046356631?text=Hello%20SmartFix%20Parts%20Dealer%20Support" target="_blank" rel="noopener">💬 WhatsApp</a>
+      <button class="btn btn-red" id="logoutBtn" style="display:none" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <!-- LANDING & 3-ROLE LOGIN -->
+    <section id="landingSection" style="display:grid;gap:16px;">
+      <div class="hero">
+        <div style="color:var(--gold);font-weight:800;font-size:.8rem;letter-spacing:.5px;">SMARTFIX • YOUR CONCERN, WE CUSTOMIZE</div>
+        <h1>Real-Time B2B Spare Parts Billing, Signed Ledger & Dispatch</h1>
+        <p>Live Firestore sync for Super Admins, Dealers, and Repair Stores. 10-grid ordering, daily In/Sell profit control, delivery boy invoice details, direct call buttons, advance credit adjustment, and PDF statements.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a class="btn btn-gold" href="#loginGrid">Login to Portal</a>
+          <a class="btn btn-green" href="https://wa.me/919046356631?text=I%20want%20SmartFix%20Parts%20Dealer%20access" target="_blank" rel="noopener">Request Plan</a>
+        </div>
+      </div>
+
+      <div class="features">
+        <div class="feat"><strong>10-Slot Order Grid</strong><span>Stores place bulk typed orders fast; dealers enter daily In/Sell rates.</span></div>
+        <div class="feat"><strong>Advance-Safe Ledger</strong><span>Overpayments become negative advance credit and auto-deduct from future bills.</span></div>
+        <div class="feat"><strong>Direct Call & WA</strong><span>Instant tel: links for Shop, Dealer, and Delivery Boy + PDF export.</span></div>
+        <div class="feat"><strong>Super Admin Control</strong><span>Add dealers, assign 1-Year or 2-Year plans, and suspend/activate accounts.</span></div>
+      </div>
+
+      <div class="login-grid" id="loginGrid">
+        <div class="card">
+          <h3>👑 Super Admin Login</h3>
+          <input id="saUser" value="superadmin" placeholder="Admin ID" />
+          <input id="saPass" type="password" value="admin123" placeholder="Password" />
+          <button class="btn btn-gold" style="width:100%" onclick="loginSuperAdmin()">Enter Super Admin</button>
+        </div>
+        <div class="card">
+          <h3>🏢 Dealer Login</h3>
+          <input id="dlUser" value="DLR-01" placeholder="Dealer ID" />
+          <input id="dlPass" type="password" value="1234" placeholder="Password" />
+          <button class="btn btn-blue" style="width:100%" onclick="loginDealer()">Enter Dealer Portal</button>
+        </div>
+        <div class="card">
+          <h3>🏪 Store Login</h3>
+          <input id="stUser" value="SHP-01" placeholder="Store ID" />
+          <input id="stPass" type="password" value="1234" placeholder="Password" />
+          <button class="btn btn-green" style="width:100%" onclick="loginStore()">Enter Store Portal</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUPER ADMIN -->
+    <section class="portal" id="portalSuperAdmin">
+      <div class="kpis">
+        <div class="kpi"><span>Dealers</span><strong id="saDealersCount">0</strong></div>
+        <div class="kpi"><span>Active</span><strong class="green" id="saActiveCount">0</strong></div>
+        <div class="kpi"><span>Suspended</span><strong class="red" id="saSuspCount">0</strong></div>
+        <div class="kpi"><span>Stores</span><strong class="blue" id="saStoresCount">0</strong></div>
+      </div>
+      <div class="card">
+        <h2>Create Dealer & Premium Plan</h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+          <input id="newDName" placeholder="Dealer Name" style="margin:0" />
+          <input id="newDPhone" placeholder="Phone" style="margin:0" />
+          <input id="newDId" placeholder="ID (e.g. DLR-02)" style="margin:0" />
+          <input id="newDPass" placeholder="Password (default 1234)" style="margin:0" />
+          <select id="newDPlan" style="margin:0">
+            <option value="1">1 Year Premium</option>
+            <option value="2">2 Years Premium</option>
+          </select>
+          <button class="btn btn-gold" onclick="createDealer()">Create Dealer</button>
+        </div>
+      </div>
+      <div class="card"><h2>Dealers List</h2><div id="saDealerList"></div></div>
+    </section>
+
+    <!-- DEALER -->
+    <section class="portal" id="portalDealer">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h2 id="dealerBanner">Dealer Console</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="newSName" placeholder="New Store Name" style="width:170px;margin:0" />
+            <input id="newSPhone" placeholder="Phone" style="width:130px;margin:0" />
+            <button class="btn btn-blue" onclick="createStore()">+ Add Store</button>
+          </div>
+        </div>
+      </div>
+      <div class="card"><h2>Orders, Daily Rates & Dispatch</h2><div id="dealerOrders"></div></div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <h2>Signed Store Ledger</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <select id="dealerLedgerStore" style="width:210px;margin:0" onchange="renderDealerLedger()"></select>
+            <button class="btn btn-gold" onclick="downloadLedgerPDF()">Ledger PDF</button>
+          </div>
+        </div>
+        <div id="dlLedgerMeta" style="font-size:.86rem;margin-bottom:8px;"></div>
+        <div style="display:grid;grid-template-columns:1fr 140px auto;gap:8px;margin-bottom:8px;">
+          <input id="dlPayAmt" type="number" placeholder="Payment (₹)" style="margin:0" />
+          <select id="dlPayMode" style="margin:0">
+            <option value="Online (UPI)">Online (UPI)</option>
+            <option value="Online (Bank)">Online (Bank)</option>
+            <option value="Offline (Cash)">Offline (Cash)</option>
+          </select>
+          <button class="btn btn-green" onclick="addDealerPayment()">Record</button>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Ref</th><th>Mode</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody id="dlLedgerBody"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- STORE -->
+    <section class="portal" id="portalStore">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h2 id="storeBanner">Store Console</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn btn-green" id="callDealerLink" href="tel:+919046356631">📞 Call Dealer</a>
+            <button class="btn btn-gold" onclick="downloadStoreLedgerPDF()">Ledger PDF</button>
+          </div>
+        </div>
+        <div id="storeBalance" style="margin-top:6px;font-size:.92rem;"></div>
+      </div>
+      <div class="card">
+        <h2>10-Slot Bulk Order Grid</h2>
+        <div class="grid-slots" id="storeGrid"></div>
+        <button class="btn btn-blue" style="margin-top:10px" onclick="submitStoreOrder()">Place Order</button>
+      </div>
+      <div class="card"><h2>Invoices & Delivery Tracking</h2><div id="storeOrders"></div></div>
+      <div class="card"><h2>My Ledger</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Ref</th><th>Mode</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody id="stLedgerBody"></tbody></table></div></div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getFirestore, collection, doc, setDoc, updateDoc, onSnapshot
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCOVtafPnyeSsWV2lE1GVeBmcL1gQhekH0",
+      authDomain: "smartfix-pd.firebaseapp.com",
+      projectId: "smartfix-pd",
+      storageBucket: "smartfix-pd.firebasestorage.app",
+      messagingSenderId: "514899077312",
+      appId: "1:514899077312:web:b9cbe99f38b6b09123a525"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const fmt = n => (Number(n) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN");
+    const cleanPhone = p => String(p || "").replace(/\D/g, "");
+    const showToast = msg => {
+      const el = document.getElementById("toast");
+      el.textContent = msg; el.style.display = "block";
+      clearTimeout(showToast._t); showToast._t = setTimeout(() => { el.style.display = "none"; }, 2800);
+    };
+
+    // Prevent double-tap zoom
+    let lastTouch = 0;
+    document.addEventListener("touchend", e => {
+      const now = Date.now();
+      if (now - lastTouch <= 300) e.preventDefault();
+      lastTouch = now;
+    }, { passive: false });
+
+    const state = { dealers: [], stores: [], orders: [], meta: { lastUpdate: "" } };
+    let session = null;
+    let seededOnce = false;
+
+    async function seedInitialDataIfEmpty() {
+      if (seededOnce) return;
+      seededOnce = true;
+      const exp = new Date(); exp.setFullYear(exp.getFullYear() + 1);
+      await setDoc(doc(db, "dealers", "DLR-01"), {
+        id: "DLR-01", name: "North Bengal Parts Hub", phone: "9046356631",
+        pass: "1234", years: 1, expires: exp.toISOString().slice(0, 10), status: "Active"
+      }, { merge: true });
+      await setDoc(doc(db, "stores", "SHP-01"), {
+        id: "SHP-01", dealerId: "DLR-01", name: "Maa Tara Mobile Care", phone: "9830011223",
+        pass: "1234", status: "Active", openingBalance: 1000,
+        entries: [{ date: "18 Dec", ref: "PAY-1", mode: "Online (UPI)", debit: 0, credit: 2500 }]
+      }, { merge: true });
+      await setDoc(doc(db, "orders", "ORD-501"), {
+        id: "ORD-501", dealerId: "DLR-01", storeId: "SHP-01", storeName: "Maa Tara Mobile Care",
+        storePhone: "9830011223", status: "Placed", approvedAt: "", dispatchedAt: "",
+        deliveryBoy: "", deliveryPhone: "", billed: false,
+        items: [{ part: "Vivo Y20 LCD", qty: 2, inPrice: 400, sellPrice: 450 }]
+      }, { merge: true });
+    }
+
+    onSnapshot(collection(db, "dealers"), snap => {
+      state.dealers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!state.dealers.length) seedInitialDataIfEmpty();
+      document.getElementById("sessionLabel").textContent = session ? document.getElementById("sessionLabel").textContent : "Live Firestore Connected • INR ₹";
+      renderPortals();
+    }, err => {
+      document.getElementById("sessionLabel").textContent = "Firestore Rules Check Needed";
+      console.error(err);
+    });
+
+    onSnapshot(collection(db, "stores"), snap => {
+      state.stores = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderPortals();
+    });
+
+    onSnapshot(collection(db, "orders"), snap => {
+      state.orders = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.id).localeCompare(String(a.id)));
+      renderPortals();
+    });
+
+    function calcLedger(store) {
+      let bal = Number(store?.openingBalance || 0);
+      const entries = Array.isArray(store?.entries) ? store.entries : [];
+      const rows = entries.map(e => {
+        bal = bal + (Number(e.debit) || 0) - (Number(e.credit) || 0);
+        return { ...e, balance: bal };
+      });
+      return { closing: bal, rows };
+    }
+
+    function hideLanding() {
+      document.getElementById("landingSection").style.display = "none";
+      document.querySelectorAll(".portal").forEach(p => p.classList.remove("active"));
+      document.getElementById("logoutBtn").style.display = "inline-flex";
+    }
+
+    window.logout = () => {
+      session = null;
+      document.getElementById("sessionLabel").textContent = "Live Firestore Connected • INR ₹";
+      document.getElementById("logoutBtn").style.display = "none";
+      document.querySelectorAll(".portal").forEach(p => p.classList.remove("active"));
+      document.getElementById("landingSection").style.display = "grid";
+    };
+
+    window.loginSuperAdmin = () => {
+      if (document.getElementById("saUser").value.trim() === "superadmin" && document.getElementById("saPass").value === "admin123") {
+        session = { role: "superadmin" };
+        document.getElementById("sessionLabel").textContent = "Role: Super Admin";
+        hideLanding(); document.getElementById("portalSuperAdmin").classList.add("active"); renderPortals();
+      } else showToast("Invalid Super Admin login");
+    };
+
+    window.loginDealer = () => {
+      const id = document.getElementById("dlUser").value.trim();
+      const pass = document.getElementById("dlPass").value;
+      const d = state.dealers.find(x => x.id === id && x.pass === pass);
+      if (!d) return showToast("Invalid Dealer credentials");
+      if (d.status !== "Active") return showToast("Dealer account is suspended");
+      session = { role: "dealer", id: d.id };
+      document.getElementById("sessionLabel").textContent = `Dealer: ${d.name} (${d.years}Y)`;
+      hideLanding(); document.getElementById("portalDealer").classList.add("active"); renderPortals();
+    };
+
+    window.loginStore = () => {
+      const id = document.getElementById("stUser").value.trim();
+      const pass = document.getElementById("stPass").value;
+      const s = state.stores.find(x => x.id === id && x.pass === pass);
+      if (!s) return showToast("Invalid Store credentials");
+      if (s.status !== "Active") return showToast("Store account is suspended");
+      session = { role: "store", id: s.id };
+      document.getElementById("sessionLabel").textContent = `Store: ${s.name}`;
+      hideLanding(); document.getElementById("portalStore").classList.add("active"); renderStoreGrid(); renderPortals();
+    };
+
+    window.createDealer = async () => {
+      const name = document.getElementById("newDName").value.trim();
+      const phone = document.getElementById("newDPhone").value.trim() || "9046356631";
+      const id = document.getElementById("newDId").value.trim() || ("DLR-0" + (state.dealers.length + 1));
+      const pass = document.getElementById("newDPass").value.trim() || "1234";
+      const years = Number(document.getElementById("newDPlan").value) || 1;
+      if (!name) return showToast("Enter dealer name");
+      const exp = new Date(); exp.setFullYear(exp.getFullYear() + years);
+      await setDoc(doc(db, "dealers", id), { id, name, phone, pass, years, expires: exp.toISOString().slice(0, 10), status: "Active" });
+      showToast(`Dealer ${id} created`);
+    };
+
+    window.grantYears = async (id, years) => {
+      const exp = new Date(); exp.setFullYear(exp.getFullYear() + years);
+      await updateDoc(doc(db, "dealers", id), { years, expires: exp.toISOString().slice(0, 10), status: "Active" });
+      showToast(`${id} updated to ${years}Y`);
+    };
+
+    window.toggleSuspendDealer = async (id, current) => {
+      const next = current === "Active" ? "Suspended" : "Active";
+      await updateDoc(doc(db, "dealers", id), { status: next });
+      showToast(`${id} is now ${next}`);
+    };
+
+    window.createStore = async () => {
+      if (session?.role !== "dealer") return;
+      const name = document.getElementById("newSName").value.trim();
+      const phone = document.getElementById("newSPhone").value.trim() || "0000000000";
+      if (!name) return showToast("Enter store name");
+      const id = "SHP-" + String(Date.now()).slice(-4);
+      await setDoc(doc(db, "stores", id), { id, dealerId: session.id, name, phone, pass: "1234", status: "Active", openingBalance: 0, entries: [] });
+      document.getElementById("newSName").value = ""; document.getElementById("newSPhone").value = "";
+      showToast(`Store ${id} added`);
+    };
+
+    window.updateOrderField = async (oid, idx, field, val) => {
+      const o = state.orders.find(x => x.id === oid); if (!o) return;
+      const items = o.items.map((it, i) => i === idx ? { ...it, [field]: Number(val) || 0 } : it);
+      await updateDoc(doc(db, "orders", oid), { items });
+    };
+
+    window.updateDispatchInfo = async (oid, field, val) => {
+      await updateDoc(doc(db, "orders", oid), { [field]: val });
+    };
+
+    window.approveOrder = async oid => {
+      const ts = new Date().toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      await updateDoc(doc(db, "orders", oid), { status: "Approved", approvedAt: ts });
+      showToast(`${oid} approved`);
+    };
+
+    window.dispatchOrder = async oid => {
+      const o = state.orders.find(x => x.id === oid); if (!o) return;
+      const total = (o.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.sellPrice) || 0), 0);
+      const ts = new Date().toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      await updateDoc(doc(db, "orders", oid), { status: "Dispatched", dispatchedAt: ts, billed: true });
+      const st = state.stores.find(x => x.id === o.storeId);
+      if (st && !o.billed) {
+        const entries = [...(st.entries || []), { date: "Today", billId: o.id, ref: o.id, mode: "Credit Bill", debit: total, credit: 0 }];
+        await updateDoc(doc(db, "stores", st.id), { entries });
+      }
+      showToast(`${oid} dispatched (${fmt(total)})`);
+    };
+
+    window.addDealerPayment = async () => {
+      const amt = Number(document.getElementById("dlPayAmt").value);
+      if (!amt || amt <= 0) return showToast("Enter valid amount");
+      const mode = document.getElementById("dlPayMode").value;
+      const sid = document.getElementById("dealerLedgerStore").value;
+      const st = state.stores.find(x => x.id === sid); if (!st) return;
+      const entries = [...(st.entries || []), { date: "Today", ref: "PAY-" + String(Date.now()).slice(-4), mode, debit: 0, credit: amt }];
+      await updateDoc(doc(db, "stores", sid), { entries });
+      document.getElementById("dlPayAmt").value = "";
+      showToast(`Recorded ${fmt(amt)} (${mode})`);
+    };
+
+    function renderStoreGrid() {
+      document.getElementById("storeGrid").innerHTML = Array.from({ length: 10 }, (_, i) => `
+        <div class="slot"><span style="color:var(--gold);font-weight:800">#${i + 1}</span><input class="p" placeholder="Part name" /><input class="q" type="number" min="1" placeholder="Qty" /></div>
+      `).join("");
+    }
+
+    window.submitStoreOrder = async () => {
+      const items = Array.from(document.querySelectorAll("#storeGrid .slot"))
+        .map(s => ({ part: s.querySelector(".p").value.trim(), qty: Number(s.querySelector(".q").value) || 1, inPrice: 0, sellPrice: 0 }))
+        .filter(x => x.part);
+      if (!items.length) return showToast("Fill at least one part");
+      const st = state.stores.find(x => x.id === session?.id); if (!st) return;
+      const id = "ORD-" + String(Date.now()).slice(-5);
+      await setDoc(doc(db, "orders", id), {
+        id, dealerId: st.dealerId, storeId: st.id, storeName: st.name, storePhone: st.phone,
+        status: "Placed", approvedAt: "", dispatchedAt: "", deliveryBoy: "", deliveryPhone: "", billed: false, items
+      });
+      renderStoreGrid();
+      showToast(`${id} sent to dealer`);
+    };
+
+    window.markReceived = async oid => {
+      await updateDoc(doc(db, "orders", oid), { status: "Received" });
+      showToast(`${oid} marked Received`);
+    };
+
+    window.downloadBillPDF = oid => {
+      const o = state.orders.find(x => x.id === oid); if (!o) return;
+      const { jsPDF } = window.jspdf; const docPDF = new jsPDF();
+      const total = (o.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.sellPrice) || 0), 0);
+      docPDF.text(`SmartFix Parts Dealer — ${o.id}`, 14, 18);
+      docPDF.text(`Store: ${o.storeName} | Status: ${o.status}`, 14, 26);
+      docPDF.text(`Delivery Boy: ${o.deliveryBoy || "N/A"} (${o.deliveryPhone || "N/A"})`, 14, 32);
+      docPDF.autoTable({ startY: 38, head: [["Part", "Qty", "Rate", "Total"]], body: (o.items || []).map(i => [i.part, i.qty, i.sellPrice, (i.qty || 0) * (i.sellPrice || 0)]) });
+      docPDF.text(`Grand Total: INR ${total.toLocaleString("en-IN")}`, 14, docPDF.lastAutoTable.finalY + 10);
+      docPDF.save(`${o.id}.pdf`);
+    };
+
+    function exportLedgerPDF(st) {
+      if (!st) return;
+      const L = calcLedger(st);
+      const { jsPDF } = window.jspdf; const docPDF = new jsPDF();
+      docPDF.text(`SmartFix Ledger — ${st.name}`, 14, 18);
+      docPDF.text(`Opening: ${L.rows[0] ? st.openingBalance : 0} | Closing: ${L.closing}`, 14, 26);
+      docPDF.autoTable({ startY: 32, head: [["Date", "Ref", "Mode", "Debit", "Credit", "Balance"]], body: L.rows.map(r => [r.date, r.ref, r.mode, r.debit || "-", r.credit || "-", r.balance]) });
+      docPDF.save(`${st.id}_Ledger.pdf`);
+    }
+    window.downloadLedgerPDF = () => exportLedgerPDF(state.stores.find(x => x.id === document.getElementById("dealerLedgerStore").value));
+    window.downloadStoreLedgerPDF = () => exportLedgerPDF(state.stores.find(x => x.id === session?.id));
+
+    function renderPortals() {
+      document.getElementById("saDealersCount").textContent = state.dealers.length;
+      document.getElementById("saActiveCount").textContent = state.dealers.filter(d => d.status === "Active").length;
+      document.getElementById("saSuspCount").textContent = state.dealers.filter(d => d.status !== "Active").length;
+      document.getElementById("saStoresCount").textContent = state.stores.length;
+
+      document.getElementById("saDealerList").innerHTML = state.dealers.map(d => `
+        <div class="row-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div><strong>${d.name}</strong> (${d.id}) • Plan: <span class="gold">${d.years}Y (${d.expires})</span> <span class="badge b-${d.status}">${d.status}</span></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-gold" onclick="grantYears('${d.id}',1)">1Y</button>
+            <button class="btn btn-blue" onclick="grantYears('${d.id}',2)">2Y</button>
+            <button class="btn btn-red" onclick="toggleSuspendDealer('${d.id}','${d.status}')">${d.status === "Active" ? "Suspend" : "Activate"}</button>
+          </div>
+        </div>`).join("");
+
+      if (session?.role === "dealer") {
+        const d = state.dealers.find(x => x.id === session.id);
+        if (!d) return;
+        document.getElementById("dealerBanner").textContent = `${d.name} • Expires ${d.expires}`;
+        const stores = state.stores.filter(s => s.dealerId === d.id);
+        const sel = document.getElementById("dealerLedgerStore");
+        const prev = sel.value;
+        sel.innerHTML = stores.map(s => `<option value="${s.id}">${s.name} (${s.id})</option>`).join("");
+        if (prev && stores.some(s => s.id === prev)) sel.value = prev;
+
+        document.getElementById("dealerOrders").innerHTML = state.orders.filter(o => o.dealerId === d.id).map(o => {
+          const total = (o.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.sellPrice) || 0), 0);
+          const profit = (o.items || []).reduce((s, i) => s + ((Number(i.sellPrice) || 0) - (Number(i.inPrice) || 0)) * (Number(i.qty) || 0), 0);
+          return `
+            <div class="row-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div><strong>${o.id}</strong> • <span class="blue">${o.storeName}</span> <span class="badge b-${o.status}">${o.status}</span></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a class="btn btn-green" href="tel:${cleanPhone(o.storePhone)}">📞 Store</a>
+                  <button class="btn" onclick="downloadBillPDF('${o.id}')">PDF</button>
+                  ${o.status === "Placed" ? `<button class="btn btn-gold" onclick="approveOrder('${o.id}')">Approve</button>` : ""}
+                  <button class="btn btn-blue" onclick="dispatchOrder('${o.id}')">Dispatch</button>
+                </div>
+              </div>
+              ${(o.items || []).map((it, idx) => `
+                <div class="item-edit">
+                  <input value="${it.part}" readonly />
+                  <input type="number" value="${it.qty}" onchange="updateOrderField('${o.id}',${idx},'qty',this.value)" />
+                  <input type="number" placeholder="In ₹" value="${it.inPrice}" onchange="updateOrderField('${o.id}',${idx},'inPrice',this.value)" />
+                  <input type="number" placeholder="Sell ₹" value="${it.sellPrice}" onchange="updateOrderField('${o.id}',${idx},'sellPrice',this.value)" />
+                </div>`).join("")}
+              <div class="item-edit" style="grid-template-columns:1fr 1fr;">
+                <input placeholder="Delivery Boy Name" value="${o.deliveryBoy || ""}" onchange="updateDispatchInfo('${o.id}','deliveryBoy',this.value)" />
+                <input placeholder="Delivery Boy Phone" value="${o.deliveryPhone || ""}" onchange="updateDispatchInfo('${o.id}','deliveryPhone',this.value)" />
+              </div>
+              <div style="margin-top:8px;font-size:.84rem;">Bill: <strong class="blue">${fmt(total)}</strong> • Profit: <strong class="green">${fmt(profit)}</strong></div>
+            </div>`;
+        }).join("");
+        renderDealerLedger();
+      }
+
+      if (session?.role === "store") {
+        const st = state.stores.find(x => x.id === session.id);
+        if (!st) return;
+        const d = state.dealers.find(x => x.id === st.dealerId);
+        const L = calcLedger(st);
+        document.getElementById("storeBanner").textContent = `${st.name} (${st.id})`;
+        document.getElementById("callDealerLink").href = `tel:${cleanPhone(d?.phone || "9046356631")}`;
+        document.getElementById("storeBalance").innerHTML = `Balance: <strong class="${L.closing < 0 ? "green" : "red"}">${fmt(L.closing)}${L.closing < 0 ? " (Advance)" : ""}</strong>`;
+
+        document.getElementById("storeOrders").innerHTML = state.orders.filter(o => o.storeId === st.id).map(o => {
+          const total = (o.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.sellPrice) || 0), 0);
+          const boyPh = cleanPhone(o.deliveryPhone);
+          return `
+            <div class="row-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${o.id}</strong> <span class="badge b-${o.status}">${o.status}</span>
+              </div>
+              <div style="font-size:.84rem;margin-top:6px;">${(o.items || []).map(i => `• ${i.part} ×${i.qty}${i.sellPrice ? ` = ${fmt(i.qty * i.sellPrice)}` : ""}`).join("<br>")}</div>
+              <div style="margin-top:8px;font-size:.82rem;color:var(--muted);">
+                Delivery Boy: <strong>${o.deliveryBoy || "Pending"}</strong> ${boyPh ? `<a class="btn" style="padding:4px 8px;min-height:unset;" href="tel:${boyPh}">📞 Call Boy</a>` : ""}
+              </div>
+              <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <strong>Total: ${total ? fmt(total) : "Pending Rate"}</strong>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn" onclick="downloadBillPDF('${o.id}')">Invoice PDF</button>
+                  ${o.status === "Dispatched" ? `<button class="btn btn-green" onclick="markReceived('${o.id}')">Mark Received</button>` : ""}
+                </div>
+              </div>
+            </div>`;
+        }).join("");
+
+        document.getElementById("stLedgerBody").innerHTML = L.rows.map(r => `
+          <tr><td>${r.date}</td><td>${r.billId ? `<span class="bill-link" onclick="downloadBillPDF('${r.billId}')">${r.ref}</span>` : r.ref}</td><td>${r.mode}</td><td>${r.debit ? fmt(r.debit) : "-"}</td><td>${r.credit ? fmt(r.credit) : "-"}</td><td><strong>${fmt(r.balance)}</strong></td></tr>
+        `).join("");
+      }
+    }
+
+    function renderDealerLedger() {
+      const st = state.stores.find(x => x.id === document.getElementById("dealerLedgerStore")?.value);
+      if (!st) return;
+      const L = calcLedger(st);
+      document.getElementById("dlLedgerMeta").innerHTML = `Phone: <strong>${st.phone}</strong> • Closing: <strong class="${L.closing < 0 ? "green" : "red"}">${fmt(L.closing)}${L.closing < 0 ? " (Advance)" : ""}</strong>`;
+      document.getElementById("dlLedgerBody").innerHTML = L.rows.map(r => `
+        <tr><td>${r.date}</td><td>${r.billId ? `<span class="bill-link" onclick="downloadBillPDF('${r.billId}')">${r.ref}</span>` : r.ref}</td><td>${r.mode}</td><td>${r.debit ? fmt(r.debit) : "-"}</td><td>${r.credit ? fmt(r.credit) : "-"}</td><td><strong>${fmt(r.balance)}</strong></td></tr>
+      `).join("");
+    }
+  </script>
+</body>
+</html>
