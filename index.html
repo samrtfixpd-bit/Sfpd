@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0d1e" />
   <title>SmartFix Parts Dealer</title>
-  <link rel="manifest" href="./manifest.json?v=42" />
+  <link rel="manifest" href="./manifest.json" />
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
   <style>
@@ -343,7 +343,11 @@
     const db = getFirestore(app);
 
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js")
+          .then(reg => console.log("[SW] registered:", reg.scope))
+          .catch(err => console.warn("[SW] registration failed:", err));
+      });
     }
 
     let deferredPrompt = null;
@@ -363,7 +367,16 @@
     const monthPrefix = () => todayISO().slice(0, 7);
     const nowStamp = () => new Date().toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
     const fmt = n => (Number(n) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN");
-    const cleanPhone = p => { const d = String(p || "").replace(/\D/g, ""); return d.length === 10 ? "91" + d : (d || "919046356631"); };
+
+    // FIX: handle 10-digit, 11-digit with 0, 12-digit with 91
+    const cleanPhone = p => {
+      const d = String(p || "").replace(/\D/g, "");
+      if (d.length === 10) return "91" + d;
+      if (d.length === 11 && d.startsWith("0")) return "91" + d.slice(1);
+      if (d.length === 12 && d.startsWith("91")) return d;
+      return d || "919046356631";
+    };
+
     const showToast = msg => { const el = document.getElementById("toast"); el.textContent = msg; el.style.display = "block"; clearTimeout(showToast._t); showToast._t = setTimeout(() => { el.style.display = "none"; }, 2800); };
 
     let lastTouch = 0;
@@ -374,7 +387,9 @@
 
     const state = { dealers: [], stores: [], bills: [] };
     let session = null;
-    let selectedChipStoreId = "ALL";
+
+    // FIX: use window property so inline onclick can read/write it
+    window.selectedChipStoreId = "ALL";
     let lastDayKey = todayISO();
 
     setInterval(() => {
@@ -386,9 +401,22 @@
       }
     }, 30000);
 
-    onSnapshot(collection(db, "dealers"), snap => { state.dealers = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderAll(); });
-    onSnapshot(collection(db, "stores"), snap => { state.stores = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderAll(); });
-    onSnapshot(collection(db, "bills"), snap => { state.bills = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))); renderAll(); });
+    // FIX: onSnapshot with error handlers
+    onSnapshot(collection(db, "dealers"),
+      snap => { state.dealers = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderAll(); },
+      err => console.error("[dealers snapshot]", err)
+    );
+    onSnapshot(collection(db, "stores"),
+      snap => { state.stores = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderAll(); },
+      err => console.error("[stores snapshot]", err)
+    );
+    onSnapshot(collection(db, "bills"),
+      snap => {
+        state.bills = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+        renderAll();
+      },
+      err => console.error("[bills snapshot]", err)
+    );
 
     window.switchLoginTab = tab => {
       document.getElementById("tabDA").classList.toggle("active", tab === "da");
@@ -408,7 +436,8 @@
 
     window.logout = async () => {
       await signOut(auth).catch(() => {});
-      session = null; selectedChipStoreId = "ALL";
+      session = null;
+      window.selectedChipStoreId = "ALL";
       document.querySelectorAll(".portal").forEach(p => p.classList.remove("active"));
       document.getElementById("landingSection").style.display = "grid";
       document.getElementById("logoutBtn").style.display = "none";
@@ -430,47 +459,107 @@
           const cred = await signInWithEmailAndPassword(auth, idOrEmail.toLowerCase(), pass);
           const s1 = await getDoc(doc(db, "admin", cred.user.uid));
           const s2 = s1.exists() ? s1 : await getDoc(doc(db, "admins", cred.user.uid));
-          if (s2.exists() && s2.data()?.role === "superadmin") { session = { role: "superadmin", uid: cred.user.uid }; return enterPortal("portalSuperAdmin", "Super Admin Dashboard"); }
-          await signOut(auth); return showToast("Not authorized as Super Admin");
-        } catch { return showToast("Super Admin login failed"); }
+          if (s2.exists() && s2.data()?.role === "superadmin") {
+            session = { role: "superadmin", uid: cred.user.uid };
+            return enterPortal("portalSuperAdmin", "Super Admin Dashboard");
+          }
+          await signOut(auth);
+          return showToast("Not authorized as Super Admin");
+        } catch (err) {
+          console.error("superadmin login", err);
+          return showToast("Super Admin login failed");
+        }
       }
-      const d = state.dealers.find(x => (norm(x.loginId) === idOrEmail || norm(x.phone) === idOrEmail || norm(x.id) === idOrEmail) && norm(x.password) === pass);
+      const d = state.dealers.find(x =>
+        (norm(x.loginId) === idOrEmail || norm(x.phone) === idOrEmail || norm(x.id) === idOrEmail) &&
+        norm(x.password) === pass
+      );
       if (!d) return showToast("Invalid Dealer ID or Password");
       if (d.status === "Suspended" || isExpired(d.expires)) return showToast("Dealer suspended or expired");
-      session = { role: "dealer", id: d.id }; enterPortal("portalDealer", "Dealer Dashboard");
+      session = { role: "dealer", id: d.id };
+      enterPortal("portalDealer", "Dealer Dashboard");
     };
 
     window.loginStore = async () => {
       const idOrPhone = norm(document.getElementById("stId").value);
       const pass = norm(document.getElementById("stPass").value);
-      const st = state.stores.find(x => (norm(x.loginId) === idOrPhone || norm(x.phone) === idOrPhone || norm(x.id) === idOrPhone) && norm(x.password) === pass);
+      const st = state.stores.find(x =>
+        (norm(x.loginId) === idOrPhone || norm(x.phone) === idOrPhone || norm(x.id) === idOrPhone) &&
+        norm(x.password) === pass
+      );
       if (!st) return showToast("Invalid Store ID or Password");
       if (st.status === "Suspended") return showToast("Store suspended");
-      session = { role: "store", id: st.id }; enterPortal("portalStore", "Store Dashboard"); renderStoreGrid();
+      session = { role: "store", id: st.id };
+      enterPortal("portalStore", "Store Dashboard");
+      renderStoreGrid();
     };
 
     window.saCreateDealer = async () => {
-      const name = norm(document.getElementById("saName").value), phone = norm(document.getElementById("saPhone").value), address = norm(document.getElementById("saAddress").value), loginId = norm(document.getElementById("saLoginId").value) || phone, password = norm(document.getElementById("saPassword").value), years = Number(document.getElementById("saPlan").value) || 1;
+      const name = norm(document.getElementById("saName").value);
+      const phone = norm(document.getElementById("saPhone").value);
+      const address = norm(document.getElementById("saAddress").value);
+      const loginId = norm(document.getElementById("saLoginId").value) || phone;
+      const password = norm(document.getElementById("saPassword").value);
+      const years = Number(document.getElementById("saPlan").value) || 1;
       if (!name || !phone || !password) return showToast("Name, Phone & Password required");
-      const docId = loginId.replace(/[^a-zA-Z0-9_-]/g, "_"), exp = new Date(); exp.setFullYear(exp.getFullYear() + years);
-      await setDoc(doc(db, "dealers", docId), { id: docId, loginId, password, name, phone, address, years, expires: exp.toISOString().slice(0, 10), status: "Active" }, { merge: true });
+
+      // FIX: encodeURIComponent avoids collision & quote issues
+      const docId = encodeURIComponent(loginId);
+      const exp = new Date(); exp.setFullYear(exp.getFullYear() + years);
+
+      await setDoc(doc(db, "dealers", docId), {
+        id: docId, loginId, password, name, phone, address, years,
+        expires: exp.toISOString().slice(0, 10), status: "Active"
+      }, { merge: true });
       ["saName","saPhone","saAddress","saLoginId","saPassword"].forEach(id => document.getElementById(id).value = "");
       showToast(`Dealer ${name} saved`);
     };
-    window.saAdjustPlan = async (id, delta) => { const d = state.dealers.find(x => x.id === id); if (!d) return; const base = new Date(d.expires && !isExpired(d.expires) ? d.expires : Date.now()); base.setFullYear(base.getFullYear() + delta); await updateDoc(doc(db, "dealers", id), { years: Math.max(1, (Number(d.years) || 1) + delta), expires: base.toISOString().slice(0, 10), status: "Active" }); };
-    window.saToggleSuspend = async (id, status) => { await updateDoc(doc(db, "dealers", id), { status: status === "Active" ? "Suspended" : "Active" }); };
-    window.saDeleteDealer = async id => { if (confirm("Delete dealer?")) await deleteDoc(doc(db, "dealers", id)); };
+
+    window.saAdjustPlan = async (id, delta) => {
+      const d = state.dealers.find(x => x.id === id); if (!d) return;
+      let base;
+      try {
+        base = new Date(d.expires && !isExpired(d.expires) ? d.expires : Date.now());
+        if (!Number.isFinite(base.getTime())) throw new Error("bad date");
+      } catch { base = new Date(); }
+      base.setFullYear(base.getFullYear() + delta);
+      await updateDoc(doc(db, "dealers", id), {
+        years: Math.max(1, (Number(d.years) || 1) + delta),
+        expires: base.toISOString().slice(0, 10),
+        status: "Active"
+      });
+    };
+
+    window.saToggleSuspend = async (id, status) => {
+      await updateDoc(doc(db, "dealers", id), { status: status === "Active" ? "Suspended" : "Active" });
+    };
+
+    window.saDeleteDealer = async id => {
+      if (confirm("Delete dealer?")) await deleteDoc(doc(db, "dealers", id));
+    };
 
     window.showDealerSub = sub => {
       document.getElementById("dealerSubBills").style.display = sub === "bills" ? "block" : "none";
       document.getElementById("dealerSubLedger").style.display = sub === "ledger" ? "block" : "none";
       document.getElementById("dealerSubStores").style.display = sub === "stores" ? "block" : "none";
     };
+
     window.createStore = async () => {
-      const name = norm(document.getElementById("newSName").value), phone = norm(document.getElementById("newSPhone").value), owner = norm(document.getElementById("newSOwner").value), address = norm(document.getElementById("newSAddress").value), loginId = norm(document.getElementById("newSId").value) || phone, password = norm(document.getElementById("newSPass").value);
+      const name = norm(document.getElementById("newSName").value);
+      const phone = norm(document.getElementById("newSPhone").value);
+      const owner = norm(document.getElementById("newSOwner").value);
+      const address = norm(document.getElementById("newSAddress").value);
+      const loginId = norm(document.getElementById("newSId").value) || phone;
+      const password = norm(document.getElementById("newSPass").value);
       if (!name || !phone || !password) return showToast("Name, Mobile & Password required");
-      const docId = loginId.replace(/[^a-zA-Z0-9_-]/g, "_");
-      await setDoc(doc(db, "stores", docId), { id: docId, dealerId: session.id, loginId, password, name, phone, owner, address, status: "Active", openingBalance: 0, entries: [] }, { merge: true });
+
+      // FIX: encodeURIComponent
+      const docId = encodeURIComponent(loginId);
+
+      await setDoc(doc(db, "stores", docId), {
+        id: docId, dealerId: session.id, loginId, password, name, phone, owner, address,
+        status: "Active", openingBalance: 0, entries: []
+      }, { merge: true });
       ["newSName","newSPhone","newSOwner","newSAddress","newSId","newSPass"].forEach(id => document.getElementById(id).value = "");
       showToast(`Store ${name} created`);
     };
@@ -481,50 +570,98 @@
       const inp = Number(it.inPrice) || 0;
       return { available: true, amount: q * sp, profit: (sp - inp) * q };
     }
-    function billTotals(b) { let amount = 0, profit = 0; (b.items || []).forEach(it => { const r = itemCalc(it); amount += r.amount; profit += r.profit; }); return { amount, profit }; }
+    function billTotals(b) {
+      let amount = 0, profit = 0;
+      (b.items || []).forEach(it => { const r = itemCalc(it); amount += r.amount; profit += r.profit; });
+      return { amount, profit };
+    }
 
+    // FIX: single updateDoc for bill, then ledger sync
     window.saveBillCorrection = async billId => {
       const b = state.bills.find(x => x.id === billId); if (!b) return;
       const card = document.querySelector(`[data-bill="${CSS.escape(billId)}"]`); if (!card) return;
-      const items = (b.items || []).map((it, i) => ({ part: it.part, qty: Number(card.querySelector(`.q-${i}`).value) || 0, inPrice: Number(card.querySelector(`.in-${i}`).value) || 0, sellPrice: Number(card.querySelector(`.sp-${i}`).value) || 0 }));
-      const deliveryBoy = norm(card.querySelector(".dboy").value), deliveryPhone = norm(card.querySelector(".dph").value);
-      const oldTotal = Number(b.billedAmount || 0), newTotal = items.reduce((s, it) => s + itemCalc(it).amount, 0);
+      const items = (b.items || []).map((it, i) => ({
+        part: it.part,
+        qty: Number(card.querySelector(`.q-${i}`).value) || 0,
+        inPrice: Number(card.querySelector(`.in-${i}`).value) || 0,
+        sellPrice: Number(card.querySelector(`.sp-${i}`).value) || 0
+      }));
+      const deliveryBoy = norm(card.querySelector(".dboy").value);
+      const deliveryPhone = norm(card.querySelector(".dph").value);
+      const oldTotal = Number(b.billedAmount || 0);
+      const newTotal = items.reduce((s, it) => s + itemCalc(it).amount, 0);
       const corrections = [...(b.corrections || [])];
-      if (b.billed && oldTotal !== newTotal) corrections.push({ at: nowStamp(), oldAmount: oldTotal, newAmount: newTotal });
-      await updateDoc(doc(db, "bills", billId), { items, deliveryBoy, deliveryPhone, corrections });
+      const billUpdate = { items, deliveryBoy, deliveryPhone };
+
+      if (b.billed && oldTotal !== newTotal) {
+        corrections.push({ at: nowStamp(), oldAmount: oldTotal, newAmount: newTotal });
+        billUpdate.billedAmount = newTotal;
+        billUpdate.total = newTotal;
+      }
+      billUpdate.corrections = corrections;
+      await updateDoc(doc(db, "bills", billId), billUpdate);
+
       if (b.billed && oldTotal !== newTotal) {
         const st = state.stores.find(x => x.id === b.storeId);
         if (st) {
           const diff = newTotal - oldTotal;
-          await updateDoc(doc(db, "stores", st.id), { entries: [...(st.entries || []), { date: todayISO(), billId: b.id, ref: `ADJ-${b.id.slice(-4)}`, mode: "Bill Correction", debit: diff > 0 ? diff : 0, credit: diff < 0 ? Math.abs(diff) : 0 }] });
-          await updateDoc(doc(db, "bills", billId), { billedAmount: newTotal, total: newTotal });
+          await updateDoc(doc(db, "stores", st.id), {
+            entries: [...(st.entries || []), {
+              date: todayISO(), billId: b.id, ref: `ADJ-${b.id.slice(-4)}`, mode: "Bill Correction",
+              debit: diff > 0 ? diff : 0, credit: diff < 0 ? Math.abs(diff) : 0
+            }]
+          });
         }
       }
       showToast("Bill updated & ledger synced");
     };
-    window.approveDailyBill = async billId => { await updateDoc(doc(db, "bills", billId), { status: "Approved", approvedAt: nowStamp() }); showToast("Evening bill approved"); };
+
+    window.approveDailyBill = async billId => {
+      await updateDoc(doc(db, "bills", billId), { status: "Approved", approvedAt: nowStamp() });
+      showToast("Evening bill approved");
+    };
+
     window.completeAndDispatchBill = async billId => {
       const b = state.bills.find(x => x.id === billId); if (!b) return;
       const card = document.querySelector(`[data-bill="${CSS.escape(billId)}"]`); if (!card) return;
-      const deliveryBoy = norm(card.querySelector(".dboy").value), deliveryPhone = norm(card.querySelector(".dph").value);
+      const deliveryBoy = norm(card.querySelector(".dboy").value);
+      const deliveryPhone = norm(card.querySelector(".dph").value);
       if (!deliveryBoy || !deliveryPhone) return showToast("Delivery Boy Name & Phone required");
-      const items = (b.items || []).map((it, i) => ({ part: it.part, qty: Number(card.querySelector(`.q-${i}`).value) || 0, inPrice: Number(card.querySelector(`.in-${i}`).value) || 0, sellPrice: Number(card.querySelector(`.sp-${i}`).value) || 0 }));
+      const items = (b.items || []).map((it, i) => ({
+        part: it.part,
+        qty: Number(card.querySelector(`.q-${i}`).value) || 0,
+        inPrice: Number(card.querySelector(`.in-${i}`).value) || 0,
+        sellPrice: Number(card.querySelector(`.sp-${i}`).value) || 0
+      }));
       const total = items.reduce((s, it) => s + itemCalc(it).amount, 0);
       const dealer = state.dealers.find(d => d.id === b.dealerId);
-      await updateDoc(doc(db, "bills", billId), { items, deliveryBoy, deliveryPhone, status: "Dispatched", dispatchedAt: nowStamp(), total, dealerName: dealer?.name || "SmartFix Parts Dealer", dealerPhone: dealer?.phone || "9046356631" });
+      await updateDoc(doc(db, "bills", billId), {
+        items, deliveryBoy, deliveryPhone, status: "Dispatched", dispatchedAt: nowStamp(),
+        total, dealerName: dealer?.name || "SmartFix Parts Dealer", dealerPhone: dealer?.phone || "9046356631"
+      });
       const st = state.stores.find(x => x.id === b.storeId);
       if (st && !b.billed) {
-        await updateDoc(doc(db, "stores", st.id), { entries: [...(st.entries || []), { date: b.date, billId: b.id, ref: b.id, mode: "Daily Bill", debit: total, credit: 0 }] });
+        await updateDoc(doc(db, "stores", st.id), {
+          entries: [...(st.entries || []), { date: b.date, billId: b.id, ref: b.id, mode: "Daily Bill", debit: total, credit: 0 }]
+        });
         await updateDoc(doc(db, "bills", billId), { billed: true, billedAmount: total });
       }
       showToast("Order completed & dispatched");
     };
+
     window.recordDealerPayment = async () => {
-      const amt = Number(document.getElementById("dlPayAmt").value); if (!amt || amt <= 0) return;
-      const mode = document.getElementById("dlPayMode").value, sid = document.getElementById("ledgerCounterSelect").value;
+      const amt = Number(document.getElementById("dlPayAmt").value);
+      if (!amt || amt <= 0) return;
+      const mode = document.getElementById("dlPayMode").value;
+      const sid = document.getElementById("ledgerCounterSelect").value;
       const st = state.stores.find(x => x.id === sid); if (!st) return;
-      await updateDoc(doc(db, "stores", sid), { entries: [...(st.entries || []), { date: todayISO(), ref: "PAY-" + String(Date.now()).slice(-4), mode, debit: 0, credit: amt }] });
-      document.getElementById("dlPayAmt").value = ""; showToast(`Recorded ${fmt(amt)} (${mode})`);
+      await updateDoc(doc(db, "stores", sid), {
+        entries: [...(st.entries || []), {
+          date: todayISO(), ref: "PAY-" + String(Date.now()).slice(-4), mode, debit: 0, credit: amt
+        }]
+      });
+      document.getElementById("dlPayAmt").value = "";
+      showToast(`Recorded ${fmt(amt)} (${mode})`);
     };
 
     function renderStoreGrid() {
@@ -534,51 +671,126 @@
         <div class="slot"><span style="color:var(--gold);font-weight:800;font-size:.72rem">#${i + 1}</span><input class="p" placeholder="Part name" /><input class="q" type="number" min="1" placeholder="Qty" /></div>
       `).join("");
     }
+
     window.submitStoreOrder = async () => {
-      const newItems = Array.from(document.querySelectorAll("#storeGrid .slot")).map(s => ({ part: norm(s.querySelector(".p").value), qty: Number(s.querySelector(".q").value) || 1, inPrice: 0, sellPrice: 0 })).filter(x => x.part);
+      const newItems = Array.from(document.querySelectorAll("#storeGrid .slot"))
+        .map(s => ({
+          part: norm(s.querySelector(".p").value),
+          qty: Number(s.querySelector(".q").value) || 1,
+          inPrice: 0, sellPrice: 0
+        }))
+        .filter(x => x.part);
       if (!newItems.length) return showToast("Fill at least one part");
       const st = state.stores.find(x => x.id === session?.id); if (!st) return;
       const dealer = state.dealers.find(d => d.id === st.dealerId);
-      const date = todayISO(), docId = `${st.id}_${date}`, existing = state.bills.find(b => b.id === docId);
-      if (existing && existing.status === "Open") await updateDoc(doc(db, "bills", docId), { items: [...(existing.items || []), ...newItems] });
-      else await setDoc(doc(db, "bills", docId), { id: docId, date, dealerId: st.dealerId, dealerName: dealer?.name || "SmartFix Parts Dealer", dealerPhone: dealer?.phone || "9046356631", storeId: st.id, storeName: st.name, storePhone: st.phone, storeAddress: st.address || "", status: "Open", deliveryBoy: "", deliveryPhone: "", billed: false, billedAmount: 0, total: 0, corrections: [], items: newItems });
-      renderStoreGrid(); showToast("Added to today's single bill");
+      const date = todayISO();
+      const docId = `${st.id}_${date}`;
+      const existing = state.bills.find(b => b.id === docId);
+      if (existing && existing.status === "Open") {
+        await updateDoc(doc(db, "bills", docId), { items: [...(existing.items || []), ...newItems] });
+      } else {
+        await setDoc(doc(db, "bills", docId), {
+          id: docId, date, dealerId: st.dealerId,
+          dealerName: dealer?.name || "SmartFix Parts Dealer",
+          dealerPhone: dealer?.phone || "9046356631",
+          storeId: st.id, storeName: st.name, storePhone: st.phone, storeAddress: st.address || "",
+          status: "Open", deliveryBoy: "", deliveryPhone: "",
+          billed: false, billedAmount: 0, total: 0, corrections: [], items: newItems
+        });
+      }
+      renderStoreGrid();
+      showToast("Added to today's single bill");
     };
-    window.markBillReceived = async billId => { await updateDoc(doc(db, "bills", billId), { status: "Received", receivedAt: nowStamp() }); showToast("Order Completed!"); };
 
-    window.exportBackup = role => {
-      const payload = role === "dealer" ? { stores: state.stores.filter(s => s.dealerId === session.id), bills: state.bills.filter(b => b.dealerId === session.id) } : { store: state.stores.find(s => s.id === session.id), bills: state.bills.filter(b => b.storeId === session.id) };
-      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" })); a.download = `SmartFix_${role}_Backup_${todayISO()}.json`; a.click();
+    window.markBillReceived = async billId => {
+      await updateDoc(doc(db, "bills", billId), { status: "Received", receivedAt: nowStamp() });
+      showToast("Order Completed!");
     };
+
+    // FIX: session null check
+    window.exportBackup = role => {
+      if (!session) return showToast("Not logged in");
+      const payload = role === "dealer"
+        ? { stores: state.stores.filter(s => s.dealerId === session.id), bills: state.bills.filter(b => b.dealerId === session.id) }
+        : { store: state.stores.find(s => s.id === session.id), bills: state.bills.filter(b => b.storeId === session.id) };
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+      a.download = `SmartFix_${role}_Backup_${todayISO()}.json`;
+      a.click();
+    };
+
+    // FIX: try/catch on JSON parse, reset input value
     window.importBackup = async (ev, role) => {
       const file = ev.target.files?.[0]; if (!file) return;
-      const data = JSON.parse(await file.text());
-      if (role === "dealer") { for (const s of (data.stores || [])) await setDoc(doc(db, "stores", s.id), s, { merge: true }); for (const b of (data.bills || [])) await setDoc(doc(db, "bills", b.id), b, { merge: true }); }
-      else if (data.store) { await setDoc(doc(db, "stores", data.store.id), data.store, { merge: true }); for (const b of (data.bills || [])) await setDoc(doc(db, "bills", b.id), b, { merge: true }); }
-      showToast("Backup restored");
+      let data;
+      try {
+        data = JSON.parse(await file.text());
+      } catch (e) {
+        showToast("Invalid backup file");
+        ev.target.value = "";
+        return;
+      }
+      try {
+        if (role === "dealer") {
+          for (const s of (data.stores || [])) await setDoc(doc(db, "stores", s.id), s, { merge: true });
+          for (const b of (data.bills || [])) await setDoc(doc(db, "bills", b.id), b, { merge: true });
+        } else if (data.store) {
+          await setDoc(doc(db, "stores", data.store.id), data.store, { merge: true });
+          for (const b of (data.bills || [])) await setDoc(doc(db, "bills", b.id), b, { merge: true });
+        }
+        showToast("Backup restored");
+      } catch (e) {
+        console.error("import", e);
+        showToast("Backup restore failed");
+      }
+      ev.target.value = "";
     };
 
     function buildBillPDF(b) {
-      const { jsPDF } = window.jspdf; const docPDF = new jsPDF();
-      const dealer = state.dealers.find(d => d.id === b.dealerId), st = state.stores.find(s => s.id === b.storeId);
+      const { jsPDF } = window.jspdf;
+      const docPDF = new jsPDF();
+      const dealer = state.dealers.find(d => d.id === b.dealerId);
+      const st = state.stores.find(s => s.id === b.storeId);
       const tot = billTotals(b);
-      docPDF.setFontSize(14); docPDF.text(`${dealer?.name || b.dealerName || "SmartFix Parts Dealer"} — Bill ${b.date}`, 14, 18);
-      docPDF.setFontSize(10); docPDF.text(`Dealer Phone: ${dealer?.phone || b.dealerPhone || "9046356631"}`, 14, 25);
+      docPDF.setFontSize(14);
+      docPDF.text(`${dealer?.name || b.dealerName || "SmartFix Parts Dealer"} — Bill ${b.date}`, 14, 18);
+      docPDF.setFontSize(10);
+      docPDF.text(`Dealer Phone: ${dealer?.phone || b.dealerPhone || "9046356631"}`, 14, 25);
       docPDF.text(`Store: ${b.storeName} | Phone: ${b.storePhone || st?.phone || "N/A"} | Status: ${b.status === "Received" ? "Order Completed" : b.status}`, 14, 31);
       docPDF.text(`Delivery Boy: ${b.deliveryBoy || "Pending"} (${b.deliveryPhone || "N/A"})`, 14, 37);
-      docPDF.autoTable({ startY: 43, head: [["Part", "Qty", "Rate", "Amount"]], body: (b.items || []).map(it => { const r = itemCalc(it); return [it.part, it.qty, it.sellPrice || 0, r.available ? r.amount : "Parts Not Available"]; }) });
-      docPDF.text(`Total: INR ${tot.amount.toLocaleString("en-IN")}`, 14, docPDF.lastAutoTable.finalY + 10);
-      docPDF.setFontSize(9); docPDF.text('SmartFix — "Your Concern, We Customize" | Call/WA: +91 9046356631', 14, 285);
+      docPDF.autoTable({
+        startY: 43,
+        head: [["Part", "Qty", "Rate", "Amount"]],
+        body: (b.items || []).map(it => {
+          const r = itemCalc(it);
+          return [it.part, it.qty, it.sellPrice || 0, r.available ? r.amount : "Parts Not Available"];
+        })
+      });
+      const finalY = docPDF.lastAutoTable ? docPDF.lastAutoTable.finalY : 43;
+      docPDF.text(`Total: INR ${tot.amount.toLocaleString("en-IN")}`, 14, finalY + 10);
+      docPDF.setFontSize(9);
+      docPDF.text('SmartFix — "Your Concern, We Customize" | Call/WA: +91 9046356631', 14, 285);
       return docPDF;
     }
-    window.downloadBillPDF = billId => { const b = state.bills.find(x => x.id === billId); if (b) buildBillPDF(b).save(`${b.id}.pdf`); };
+
+    window.downloadBillPDF = billId => {
+      const b = state.bills.find(x => x.id === billId);
+      if (b) buildBillPDF(b).save(`${b.id}.pdf`);
+    };
+
+    // FIX: distinguish user cancel vs other errors
     window.shareBillWA = async billId => {
       const b = state.bills.find(x => x.id === billId); if (!b) return;
       const docPDF = buildBillPDF(b);
       const file = new File([docPDF.output("blob")], `${b.id}.pdf`, { type: "application/pdf" });
       const ph = cleanPhone(b.storePhone);
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ title: `${b.id} Invoice`, files: [file] }); return; } catch {}
+        try {
+          await navigator.share({ title: `${b.id} Invoice`, files: [file] });
+          return;
+        } catch (e) {
+          if (e.name === "AbortError") return;
+        }
       }
       docPDF.save(file.name);
       window.open(`https://wa.me/${ph}?text=${encodeURIComponent(`Bill ${b.date} for ${b.storeName} — PDF downloaded`)}`, "_blank", "noopener");
@@ -586,43 +798,100 @@
 
     function calcLedger(store, fromDate, toDate) {
       let bal = Number(store?.openingBalance || 0);
-      const rows = (store?.entries || []).map(e => { bal = bal + (Number(e.debit) || 0) - (Number(e.credit) || 0); return { ...e, balance: bal }; }).filter(r => (!fromDate || r.date >= fromDate) && (!toDate || r.date <= toDate));
+      const allRows = (store?.entries || []).map(e => {
+        bal = bal + (Number(e.debit) || 0) - (Number(e.credit) || 0);
+        return { ...e, balance: bal };
+      });
+      const rows = allRows.filter(r => (!fromDate || r.date >= fromDate) && (!toDate || r.date <= toDate));
       return { closing: bal, rows };
     }
+
     function buildLedgerPDF(st, fromD, toD) {
-      const dealer = state.dealers.find(d => d.id === st.dealerId), L = calcLedger(st, fromD, toD);
-      const { jsPDF } = window.jspdf; const docPDF = new jsPDF();
-      docPDF.setFontSize(14); docPDF.text(`Ledger — ${st.name}`, 14, 18);
-      docPDF.setFontSize(10); docPDF.text(`Dealer: ${dealer?.name || "SmartFix"} (${dealer?.phone || "9046356631"}) | Store: ${st.phone}`, 14, 25);
-      docPDF.autoTable({ startY: 32, head: [["Date", "Ref", "Mode", "Debit", "Credit", "Balance"]], body: L.rows.map(r => [r.date, r.ref, r.mode, r.debit || "-", r.credit || "-", r.balance]) });
-      docPDF.setFontSize(9); docPDF.text('SmartFix — "Your Concern, We Customize" | Call/WA: +91 9046356631', 14, 285);
+      const dealer = state.dealers.find(d => d.id === st.dealerId);
+      const L = calcLedger(st, fromD, toD);
+      const { jsPDF } = window.jspdf;
+      const docPDF = new jsPDF();
+      docPDF.setFontSize(14);
+      docPDF.text(`Ledger — ${st.name}`, 14, 18);
+      docPDF.setFontSize(10);
+      docPDF.text(`Dealer: ${dealer?.name || "SmartFix"} (${dealer?.phone || "9046356631"}) | Store: ${st.phone}`, 14, 25);
+      docPDF.autoTable({
+        startY: 32,
+        head: [["Date", "Ref", "Mode", "Debit", "Credit", "Balance"]],
+        body: L.rows.map(r => [r.date, r.ref, r.mode, r.debit || "-", r.credit || "-", r.balance])
+      });
+      docPDF.setFontSize(9);
+      docPDF.text('SmartFix — "Your Concern, We Customize" | Call/WA: +91 9046356631', 14, 285);
       return docPDF;
     }
-    window.downloadDealerLedgerPDF = () => { const st = state.stores.find(x => x.id === document.getElementById("ledgerCounterSelect").value); if (st) buildLedgerPDF(st, document.getElementById("ledFrom").value, document.getElementById("ledTo").value).save(`${st.id}_Ledger.pdf`); };
+
+    window.downloadDealerLedgerPDF = () => {
+      const st = state.stores.find(x => x.id === document.getElementById("ledgerCounterSelect").value);
+      if (st) buildLedgerPDF(st, document.getElementById("ledFrom").value, document.getElementById("ledTo").value).save(`${st.id}_Ledger.pdf`);
+    };
+
     window.shareDealerLedgerWA = async () => {
-      const st = state.stores.find(x => x.id === document.getElementById("ledgerCounterSelect").value); if (!st) return;
+      const st = state.stores.find(x => x.id === document.getElementById("ledgerCounterSelect").value);
+      if (!st) return;
       const docPDF = buildLedgerPDF(st, document.getElementById("ledFrom").value, document.getElementById("ledTo").value);
       const file = new File([docPDF.output("blob")], `${st.id}_Ledger.pdf`, { type: "application/pdf" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ title: `${st.name} Ledger`, files: [file] }); return; } catch {} }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ title: `${st.name} Ledger`, files: [file] });
+          return;
+        } catch (e) {
+          if (e.name === "AbortError") return;
+        }
+      }
       docPDF.save(file.name);
       window.open(`https://wa.me/${cleanPhone(st.phone)}?text=${encodeURIComponent(`Ledger PDF for ${st.name}`)}`, "_blank", "noopener");
     };
-    window.downloadStoreLedgerPDF = () => { const st = state.stores.find(x => x.id === session?.id); if (st) buildLedgerPDF(st, document.getElementById("stFrom").value, document.getElementById("stTo").value).save(`${st.id}_Ledger.pdf`); };
+
+    window.downloadStoreLedgerPDF = () => {
+      const st = state.stores.find(x => x.id === session?.id);
+      if (st) buildLedgerPDF(st, document.getElementById("stFrom").value, document.getElementById("stTo").value).save(`${st.id}_Ledger.pdf`);
+    };
 
     function renderAll() {
       if (session?.role === "superadmin") {
         document.getElementById("saCount").textContent = state.dealers.length;
-        document.getElementById("saDealersList").innerHTML = state.dealers.map(d => `<div class="row-card"><div class="row-top"><div><strong>${esc(d.name)}</strong> • <span class="gold">${esc(d.phone)}</span> • ID: ${esc(d.loginId || d.id)} • ${esc(d.years)}Y (${esc(d.expires)})</div><span class="badge b-${esc(d.status)}">${esc(d.status)}</span></div><div class="actions"><button class="btn btn-gold" onclick="saAdjustPlan('${esc(d.id)}',1)">+1Y</button><button class="btn btn-blue" onclick="saAdjustPlan('${esc(d.id)}',2)">+2Y</button><button class="btn" onclick="saToggleSuspend('${esc(d.id)}','${esc(d.status)}')">${d.status === "Active" ? "Suspend" : "Activate"}</button><button class="btn btn-red" onclick="saDeleteDealer('${esc(d.id)}')">Delete</button></div></div>`).join("");
+        document.getElementById("saDealersList").innerHTML = state.dealers.map(d => `
+          <div class="row-card">
+            <div class="row-top">
+              <div><strong>${esc(d.name)}</strong> • <span class="gold">${esc(d.phone)}</span> • ID: ${esc(d.loginId || d.id)} • ${esc(d.years)}Y (${esc(d.expires)})</div>
+              <span class="badge b-${esc(d.status)}">${esc(d.status)}</span>
+            </div>
+            <div class="actions">
+              <button class="btn btn-gold" onclick="saAdjustPlan('${esc(d.id)}',1)">+1Y</button>
+              <button class="btn btn-blue" onclick="saAdjustPlan('${esc(d.id)}',2)">+2Y</button>
+              <button class="btn" onclick="saToggleSuspend('${esc(d.id)}','${esc(d.status)}')">${d.status === "Active" ? "Suspend" : "Activate"}</button>
+              <button class="btn btn-red" onclick="saDeleteDealer('${esc(d.id)}')">Delete</button>
+            </div>
+          </div>`).join("");
       }
       if (session?.role === "dealer") {
         const d = state.dealers.find(x => x.id === session.id); if (!d) return;
         document.getElementById("dealerBanner").textContent = `${d.name} • Expires ${d.expires}`;
         document.getElementById("dealerMeta").textContent = `Phone: ${d.phone}${d.address ? " • " + d.address : ""}`;
-        const stores = state.stores.filter(s => s.dealerId === d.id), dBills = state.bills.filter(b => b.dealerId === d.id);
+        const stores = state.stores.filter(s => s.dealerId === d.id);
+        const dBills = state.bills.filter(b => b.dealerId === d.id);
         let todayProfit = 0, monthProfit = 0, goodsSent = 0;
-        dBills.forEach(b => { const t = billTotals(b); if (b.status === "Dispatched" || b.status === "Received") { goodsSent += t.amount; if (b.date === todayISO()) todayProfit += t.profit; if (String(b.date).startsWith(monthPrefix())) monthProfit += t.profit; } });
-        document.getElementById("kTodayProfit").textContent = fmt(todayProfit); document.getElementById("kMonthProfit").textContent = fmt(monthProfit); document.getElementById("kGoodsSent").textContent = fmt(goodsSent); document.getElementById("kReceivable").textContent = fmt(stores.reduce((s, x) => s + calcLedger(x).closing, 0));
-        document.getElementById("dealerStoresList").innerHTML = stores.map(s => { const ph = cleanPhone(s.phone); return `<div class="row-card"><div class="row-top"><div><strong>${esc(s.name)}</strong> • <span class="gold">${esc(s.phone)}</span><div class="meta-line">ID: ${esc(s.loginId || s.id)}${s.owner ? " • " + esc(s.owner) : ""}${s.address ? " • " + esc(s.address) : ""}</div></div><div class="actions"><a class="btn btn-green" href="tel:+${ph}">Call</a><a class="btn btn-blue" href="https://wa.me/${ph}" target="_blank" rel="noopener">WhatsApp</a></div></div></div>`; }).join("");
+        dBills.forEach(b => {
+          const t = billTotals(b);
+          if (b.status === "Dispatched" || b.status === "Received") {
+            goodsSent += t.amount;
+            if (b.date === todayISO()) todayProfit += t.profit;
+            if (String(b.date).startsWith(monthPrefix())) monthProfit += t.profit;
+          }
+        });
+        document.getElementById("kTodayProfit").textContent = fmt(todayProfit);
+        document.getElementById("kMonthProfit").textContent = fmt(monthProfit);
+        document.getElementById("kGoodsSent").textContent = fmt(goodsSent);
+        document.getElementById("kReceivable").textContent = fmt(stores.reduce((s, x) => s + calcLedger(x).closing, 0));
+        document.getElementById("dealerStoresList").innerHTML = stores.map(s => {
+          const ph = cleanPhone(s.phone);
+          return `<div class="row-card"><div class="row-top"><div><strong>${esc(s.name)}</strong> • <span class="gold">${esc(s.phone)}</span><div class="meta-line">ID: ${esc(s.loginId || s.id)}${s.owner ? " • " + esc(s.owner) : ""}${s.address ? " • " + esc(s.address) : ""}</div></div><div class="actions"><a class="btn btn-green" href="tel:+${ph}">Call</a><a class="btn btn-blue" href="https://wa.me/${ph}" target="_blank" rel="noopener">WhatsApp</a></div></div></div>`;
+        }).join("");
         renderDealerBills();
         renderDealerLedger();
       }
@@ -637,21 +906,60 @@
       const activeShops = [];
       const seen = new Set();
       dBills.forEach(b => { if (!seen.has(b.storeId)) { seen.add(b.storeId); activeShops.push({ id: b.storeId, name: b.storeName }); } });
-      if (selectedChipStoreId !== "ALL" && !seen.has(selectedChipStoreId)) selectedChipStoreId = "ALL";
+
+      // FIX: read/write window.selectedChipStoreId
+      if (window.selectedChipStoreId !== "ALL" && !seen.has(window.selectedChipStoreId)) {
+        window.selectedChipStoreId = "ALL";
+      }
+
       document.getElementById("dealerShopChips").innerHTML =
-        `<button class="chip-btn ${selectedChipStoreId === "ALL" ? "active" : ""}" onclick="selectedChipStoreId='ALL';renderDealerBills()">All (${activeShops.length})</button>` +
-        activeShops.map(s => `<button class="chip-btn ${selectedChipStoreId === s.id ? "active" : ""}" onclick="selectedChipStoreId='${esc(s.id)}';renderDealerBills()">${esc(s.name)}</button>`).join("");
+        `<button class="chip-btn ${window.selectedChipStoreId === "ALL" ? "active" : ""}" onclick="window.selectedChipStoreId='ALL';renderDealerBills()">All (${activeShops.length})</button>` +
+        activeShops.map(s => `<button class="chip-btn ${window.selectedChipStoreId === s.id ? "active" : ""}" onclick="window.selectedChipStoreId='${esc(s.id)}';renderDealerBills()">${esc(s.name)}</button>`).join("");
 
       const filtered = dBills.filter(b => {
-        const chipOk = selectedChipStoreId === "ALL" || b.storeId === selectedChipStoreId;
+        const chipOk = window.selectedChipStoreId === "ALL" || b.storeId === window.selectedChipStoreId;
         const stageOk = stage === "ALL" ? true : stage === "COMPLETED" ? b.status === "Received" : b.status !== "Received";
         return chipOk && stageOk;
       }).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
 
       document.getElementById("dealerBillsList").innerHTML = filtered.map(b => {
-        const t = billTotals(b), ph = cleanPhone(b.storePhone), audits = (b.corrections || []).map(c => `Edited ${esc(c.at)}: ${fmt(c.oldAmount)} -> ${fmt(c.newAmount)}`).join(" | ");
+        const t = billTotals(b);
+        const ph = cleanPhone(b.storePhone);
+        const audits = (b.corrections || []).map(c => `Edited ${esc(c.at)}: ${fmt(c.oldAmount)} -> ${fmt(c.newAmount)}`).join(" | ");
         const statusLabel = b.status === "Received" ? "Order Completed" : b.status;
-        return `<div class="row-card" data-bill="${esc(b.id)}"><div class="row-top"><div><strong>${esc(b.storeName)}</strong> • <span class="gold">${esc(b.date)}</span> <span class="badge b-${esc(b.status)}">${esc(statusLabel)}</span></div><div class="actions"><a class="btn btn-green" href="tel:+${ph}">Call</a><button class="btn" onclick="downloadBillPDF('${esc(b.id)}')">PDF</button><button class="btn btn-blue" onclick="shareBillWA('${esc(b.id)}')">WA PDF</button></div></div><div class="meta-line">Dealer: <strong>${esc(d.name)}</strong> (${esc(d.phone)})</div>${(b.items || []).map((it, i) => { const r = itemCalc(it); return `<div class="item-edit"><input value="${esc(it.part)}" readonly /><input class="q-${i}" type="number" min="0" value="${Number(it.qty) || 0}" /><input class="in-${i}" type="number" min="0" value="${Number(it.inPrice) || 0}" /><input class="sp-${i}" type="number" min="0" value="${Number(it.sellPrice) || 0}" /></div>${!r.available ? `<div class="na-tag">Parts Not Available</div>` : ""}`; }).join("")}<div class="grid-2"><input class="dboy" placeholder="Delivery Boy Name *" value="${esc(b.deliveryBoy || "")}" style="margin:0" /><input class="dph" placeholder="Delivery Boy Phone *" value="${esc(b.deliveryPhone || "")}" style="margin:0" /></div>${audits ? `<div class="audit-box">${audits}</div>` : ""}<div class="row-top"><div style="font-size:.82rem;">Bill: <strong class="blue">${fmt(t.amount)}</strong> • Profit: <strong class="green">${fmt(t.profit)}</strong></div><div class="actions"><button class="btn" onclick="saveBillCorrection('${esc(b.id)}')">Save Correction</button>${b.status === "Open" ? `<button class="btn btn-gold" onclick="approveDailyBill('${esc(b.id)}')">Approve</button>` : ""}${b.status !== "Received" ? `<button class="btn btn-blue" onclick="completeAndDispatchBill('${esc(b.id)}')">Complete & Dispatch</button>` : ""}</div></div></div>`;
+        return `<div class="row-card" data-bill="${esc(b.id)}">
+          <div class="row-top">
+            <div><strong>${esc(b.storeName)}</strong> • <span class="gold">${esc(b.date)}</span> <span class="badge b-${esc(b.status)}">${esc(statusLabel)}</span></div>
+            <div class="actions">
+              <a class="btn btn-green" href="tel:+${ph}">Call</a>
+              <button class="btn" onclick="downloadBillPDF('${esc(b.id)}')">PDF</button>
+              <button class="btn btn-blue" onclick="shareBillWA('${esc(b.id)}')">WA PDF</button>
+            </div>
+          </div>
+          <div class="meta-line">Dealer: <strong>${esc(d.name)}</strong> (${esc(d.phone)})</div>
+          ${(b.items || []).map((it, i) => {
+            const r = itemCalc(it);
+            return `<div class="item-edit">
+              <input value="${esc(it.part)}" readonly />
+              <input class="q-${i}" type="number" min="0" value="${Number(it.qty) || 0}" />
+              <input class="in-${i}" type="number" min="0" value="${Number(it.inPrice) || 0}" />
+              <input class="sp-${i}" type="number" min="0" value="${Number(it.sellPrice) || 0}" />
+            </div>${!r.available ? `<div class="na-tag">Parts Not Available</div>` : ""}`;
+          }).join("")}
+          <div class="grid-2">
+            <input class="dboy" placeholder="Delivery Boy Name *" value="${esc(b.deliveryBoy || "")}" style="margin:0" />
+            <input class="dph" placeholder="Delivery Boy Phone *" value="${esc(b.deliveryPhone || "")}" style="margin:0" />
+          </div>
+          ${audits ? `<div class="audit-box">${audits}</div>` : ""}
+          <div class="row-top">
+            <div style="font-size:.82rem;">Bill: <strong class="blue">${fmt(t.amount)}</strong> • Profit: <strong class="green">${fmt(t.profit)}</strong></div>
+            <div class="actions">
+              <button class="btn" onclick="saveBillCorrection('${esc(b.id)}')">Save Correction</button>
+              ${b.status === "Open" ? `<button class="btn btn-gold" onclick="approveDailyBill('${esc(b.id)}')">Approve</button>` : ""}
+              ${b.status !== "Received" ? `<button class="btn btn-blue" onclick="completeAndDispatchBill('${esc(b.id)}')">Complete & Dispatch</button>` : ""}
+            </div>
+          </div>
+        </div>`;
       }).join("") || "<p style='color:var(--muted);font-size:.84rem'>No bills in this view.</p>";
     }
 
@@ -662,25 +970,45 @@
       if (sortMode === "DUE_HIGH") stores = [...stores].sort((a, b) => calcLedger(b).closing - calcLedger(a).closing);
       if (sortMode === "DUE_LOW") stores = [...stores].sort((a, b) => calcLedger(a).closing - calcLedger(b).closing);
 
-      const sel = document.getElementById("ledgerCounterSelect"), prev = sel.value;
+      const sel = document.getElementById("ledgerCounterSelect");
+      const prev = sel.value;
       sel.innerHTML = stores.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${fmt(calcLedger(s).closing)})</option>`).join("");
       if (prev && stores.some(s => s.id === prev)) sel.value = prev;
 
-      const st = state.stores.find(x => x.id === sel.value) || stores[0]; if (!st) return;
+      const st = state.stores.find(x => x.id === sel.value) || stores[0];
+      if (!st) {
+        document.getElementById("dlLedgerMeta").textContent = "No stores yet.";
+        document.getElementById("dlLedgerList").innerHTML = "";
+        return;
+      }
       const L = calcLedger(st, document.getElementById("ledFrom").value, document.getElementById("ledTo").value);
       const rows = sortMode === "DATE" ? [...L.rows].sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))) : L.rows;
+
       document.getElementById("dlLedgerMeta").innerHTML = `Phone: <strong>${esc(st.phone)}</strong> • Balance: <strong class="${L.closing < 0 ? "green" : "red"}">${fmt(L.closing)}${L.closing < 0 ? " (Advance)" : ""}</strong>`;
-      document.getElementById("dlLedgerList").innerHTML = rows.map(r => `<div class="ledger-item"><div><strong>${r.billId ? `<span class="bill-link" onclick="downloadBillPDF('${esc(r.billId)}')">${esc(r.ref)}</span>` : esc(r.ref)}</strong><div style="font-size:.72rem;color:var(--muted)">${esc(r.date)} • ${esc(r.mode)}</div></div><div style="text-align:right"><div>${r.debit ? "+" + fmt(r.debit) : "-" + fmt(r.credit)}</div><strong style="font-size:.74rem">Bal: ${fmt(r.balance)}</strong></div></div>`).join("");
+      document.getElementById("dlLedgerList").innerHTML = rows.map(r => `
+        <div class="ledger-item">
+          <div>
+            <strong>${r.billId ? `<span class="bill-link" onclick="downloadBillPDF('${esc(r.billId)}')">${esc(r.ref)}</span>` : esc(r.ref)}</strong>
+            <div style="font-size:.72rem;color:var(--muted)">${esc(r.date)} • ${esc(r.mode)}</div>
+          </div>
+          <div style="text-align:right">
+            <div>${r.debit ? "+" + fmt(r.debit) : "-" + fmt(r.credit)}</div>
+            <strong style="font-size:.74rem">Bal: ${fmt(r.balance)}</strong>
+          </div>
+        </div>`).join("");
     }
 
     function renderStoreView() {
       const st = state.stores.find(x => x.id === session?.id); if (!st) return;
-      const d = state.dealers.find(x => x.id === st.dealerId), dPhone = d?.phone || "9046356631", dPh = cleanPhone(dPhone);
+      const d = state.dealers.find(x => x.id === st.dealerId);
+      const dPhone = d?.phone || "9046356631";
+      const dPh = cleanPhone(dPhone);
       const L = calcLedger(st, document.getElementById("stFrom").value, document.getElementById("stTo").value);
       document.getElementById("orderDayLabel").textContent = todayISO();
       document.getElementById("storeBanner").textContent = st.name;
       document.getElementById("storeMeta").textContent = `Dealer: ${d?.name || "SmartFix Parts Dealer"} (${dPhone})`;
-      document.getElementById("storeCallDealer").href = `tel:+${dPh}`; document.getElementById("storeWaDealer").href = `https://wa.me/${dPh}`;
+      document.getElementById("storeCallDealer").href = `tel:+${dPh}`;
+      document.getElementById("storeWaDealer").href = `https://wa.me/${dPh}`;
       document.getElementById("storeBal").innerHTML = `Balance: <strong class="${L.closing < 0 ? "green" : "red"}">${fmt(L.closing)}${L.closing < 0 ? " (Advance)" : ""}</strong>`;
 
       const sortMode = document.getElementById("storeBillSort")?.value || "DATE";
@@ -691,14 +1019,47 @@
       });
 
       document.getElementById("storeBillsList").innerHTML = myBills.map(b => {
-        const t = billTotals(b), boyPh = b.deliveryPhone ? cleanPhone(b.deliveryPhone) : "", audits = (b.corrections || []).map(c => `Dealer corrected on ${esc(c.at)}: ${fmt(c.oldAmount)} -> ${fmt(c.newAmount)}`).join(" | ");
+        const t = billTotals(b);
+        const boyPh = b.deliveryPhone ? cleanPhone(b.deliveryPhone) : "";
+        const audits = (b.corrections || []).map(c => `Dealer corrected on ${esc(c.at)}: ${fmt(c.oldAmount)} -> ${fmt(c.newAmount)}`).join(" | ");
         const statusLabel = b.status === "Received" ? "Order Completed" : b.status;
-        return `<div class="row-card"><div class="row-top"><strong>${esc(b.date)} Bill</strong><span class="badge b-${esc(b.status)}">${esc(statusLabel)}</span></div><div class="meta-line">Dealer: <strong>${esc(d?.name || b.dealerName || "SmartFix Parts Dealer")}</strong> (${esc(dPhone)})</div><div style="font-size:.82rem;">${(b.items || []).map(it => { const r = itemCalc(it); return `• ${esc(it.part)} ×${Number(it.qty) || 0} — ${r.available ? fmt(r.amount) : `<span class="na-tag">Parts Not Available</span>`}`; }).join("<br>")}</div><div style="font-size:.8rem;color:var(--muted);">Boy: <strong>${esc(b.deliveryBoy || "Pending")}</strong> ${boyPh ? `<a class="btn" style="min-height:28px;padding:2px 8px;font-size:.72rem" href="tel:+${boyPh}">Call Boy</a>` : ""}</div>${audits ? `<div class="audit-box">${audits}</div>` : ""}<div class="row-top"><strong>Total: ${fmt(t.amount)}</strong><div class="actions"><button class="btn" onclick="downloadBillPDF('${esc(b.id)}')">PDF</button>${b.status === "Dispatched" ? `<button class="btn btn-green" onclick="markBillReceived('${esc(b.id)}')">Received</button>` : ""}</div></div></div>`;
+        return `<div class="row-card">
+          <div class="row-top"><strong>${esc(b.date)} Bill</strong><span class="badge b-${esc(b.status)}">${esc(statusLabel)}</span></div>
+          <div class="meta-line">Dealer: <strong>${esc(d?.name || b.dealerName || "SmartFix Parts Dealer")}</strong> (${esc(dPhone)})</div>
+          <div style="font-size:.82rem;">${(b.items || []).map(it => {
+            const r = itemCalc(it);
+            return `• ${esc(it.part)} ×${Number(it.qty) || 0} — ${r.available ? fmt(r.amount) : `<span class="na-tag">Parts Not Available</span>`}`;
+          }).join("<br>")}</div>
+          <div style="font-size:.8rem;color:var(--muted);">Boy: <strong>${esc(b.deliveryBoy || "Pending")}</strong> ${boyPh ? `<a class="btn" style="min-height:28px;padding:2px 8px;font-size:.72rem" href="tel:+${boyPh}">Call Boy</a>` : ""}</div>
+          ${audits ? `<div class="audit-box">${audits}</div>` : ""}
+          <div class="row-top">
+            <strong>Total: ${fmt(t.amount)}</strong>
+            <div class="actions">
+              <button class="btn" onclick="downloadBillPDF('${esc(b.id)}')">PDF</button>
+              ${b.status === "Dispatched" ? `<button class="btn btn-green" onclick="markBillReceived('${esc(b.id)}')">Received</button>` : ""}
+            </div>
+          </div>
+        </div>`;
       }).join("");
 
       const ledgerRows = [...L.rows].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
-      document.getElementById("stLedgerList").innerHTML = ledgerRows.map(r => `<div class="ledger-item"><div><strong>${r.billId ? `<span class="bill-link" onclick="downloadBillPDF('${esc(r.billId)}')">${esc(r.ref)}</span>` : esc(r.ref)}</strong><div style="font-size:.72rem;color:var(--muted)">${esc(r.date)} • ${esc(r.mode)}</div></div><div style="text-align:right"><div>${r.debit ? "+" + fmt(r.debit) : "-" + fmt(r.credit)}</div><strong style="font-size:.74rem">Bal: ${fmt(r.balance)}</strong></div></div>`).join("");
+      document.getElementById("stLedgerList").innerHTML = ledgerRows.map(r => `
+        <div class="ledger-item">
+          <div>
+            <strong>${r.billId ? `<span class="bill-link" onclick="downloadBillPDF('${esc(r.billId)}')">${esc(r.ref)}</span>` : esc(r.ref)}</strong>
+            <div style="font-size:.72rem;color:var(--muted)">${esc(r.date)} • ${esc(r.mode)}</div>
+          </div>
+          <div style="text-align:right">
+            <div>${r.debit ? "+" + fmt(r.debit) : "-" + fmt(r.credit)}</div>
+            <strong style="font-size:.74rem">Bal: ${fmt(r.balance)}</strong>
+          </div>
+        </div>`).join("");
     }
+
+    // FIX: expose render functions on window so inline onchange/onclick can call them
+    window.renderDealerBills = renderDealerBills;
+    window.renderDealerLedger = renderDealerLedger;
+    window.renderStoreView = renderStoreView;
   </script>
 </body>
 </html>
