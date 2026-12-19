@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0d1e" />
   <title>SmartFix Parts Dealer</title>
-  <link rel="manifest" href="./manifest.json" />
+  <link rel="manifest" href="./manifest.json?v=42" />
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
   <style>
@@ -141,7 +141,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" id="loginGrid">
         <div class="tab-bar">
           <button class="tab-btn active" id="tabDA" onclick="switchLoginTab('da')">Dealer / Super Admin Login</button>
           <button class="tab-btn" id="tabST" onclick="switchLoginTab('st')">Store Login</button>
@@ -350,7 +350,7 @@
     window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredPrompt = e; });
     window.installApp = async () => {
       if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; }
-      else showToast("Chrome menu -> Install app / Add to Home Screen");
+      else showToast("Chrome menu -> Install app / Add to Home screen");
     };
 
     const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
@@ -377,7 +377,6 @@
     let selectedChipStoreId = "ALL";
     let lastDayKey = todayISO();
 
-    // Midnight auto-reset check for Store order grid
     setInterval(() => {
       const curDay = todayISO();
       if (curDay !== lastDayKey) {
@@ -635,7 +634,6 @@
       const stage = document.getElementById("dealerBillStage").value;
       const dBills = state.bills.filter(b => b.dealerId === d.id);
 
-      // Compact shop chips for stores that placed orders (avoids scrolling 50+ cards)
       const activeShops = [];
       const seen = new Set();
       dBills.forEach(b => { if (!seen.has(b.storeId)) { seen.add(b.storeId); activeShops.push({ id: b.storeId, name: b.storeName }); } });
