@@ -1,4 +1,4 @@
-const CACHE_NAME = "smartfix-pd-v4-0";
+const CACHE_NAME = "smartfix-pd-v4-1";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -42,7 +42,5 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req))
-  );
+  event.respondWith(caches.match(req).then((cached) => cached || fetch(req)));
 });
