@@ -1,16 +1,24 @@
 {
   "name": "SmartFix Parts Dealer",
   "short_name": "SmartFix PD",
-  "start_url": "./",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#070d19",
-  "theme_color": "#070d19",
+  "orientation": "portrait",
+  "background_color": "#090b18",
+  "theme_color": "#0b0d1e",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%23070d19'/%3E%3Cpolygon points='96,14 170,56 170,136 96,178 22,136 22,56' fill='%230f172a' stroke='%23f59e0b' stroke-width='8'/%3E%3Ctext x='96' y='114' text-anchor='middle' fill='%23f59e0b' font-family='sans-serif' font-weight='900' font-size='56'%3ESF%3C/text%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%23090b18'/%3E%3Cpolygon points='96,16 168,56 168,136 96,176 24,136 24,56' fill='%2311152b' stroke='%23f59e0b' stroke-width='8'/%3E%3Ctext x='96' y='115' text-anchor='middle' fill='%23f59e0b' font-family='sans-serif' font-weight='900' font-size='56'%3ESF%3C/text%3E%3C/svg%3E",
       "sizes": "192x192",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23090b18'/%3E%3Cpolygon points='256,42 448,148 448,364 256,470 64,364 64,148' fill='%2311152b' stroke='%23f59e0b' stroke-width='18'/%3E%3Ctext x='256' y='304' text-anchor='middle' fill='%23f59e0b' font-family='sans-serif' font-weight='900' font-size='148'%3ESF%3C/text%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }
