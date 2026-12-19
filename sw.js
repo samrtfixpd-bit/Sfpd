@@ -1,8 +1,8 @@
-const CACHE_NAME = "smartfix-pd-v4-1";
+const CACHE_NAME = "smartfix-pd-v4-2";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json",
+  "./manifest.json?v=42",
   "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js",
   "https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
 ];
