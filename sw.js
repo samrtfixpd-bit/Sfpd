@@ -1,4 +1,4 @@
-const CACHE_NAME = "smartfix-pd-v5-0";
+const CACHE_NAME = "smartfix-pd-v5-1";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -8,33 +8,42 @@ const STATIC_ASSETS = [
 ];
 
 // ---------- Firebase Messaging (background push) ----------
-try {
-  importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
-  importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
-  firebase.initializeApp({
-    apiKey: "AIzaSyCOVtafPnyeSsWV2lE1GVeBmcL1gQhekH0",
-    authDomain: "smartfix-pd.firebaseapp.com",
-    projectId: "smartfix-pd",
-    storageBucket: "smartfix-pd.firebasestorage.app",
-    messagingSenderId: "514899077312",
-    appId: "1:514899077312:web:b9cbe99f38b6b09123a525"
-  });
-  const messaging = firebase.messaging();
-  messaging.onBackgroundMessage(payload => {
-    const title = payload.notification?.title || "SmartFix";
-    const body = payload.notification?.body || "";
-    self.registration.showNotification(title, {
-      body,
-      icon: "./icon-192.png",
-      badge: "./icon-192.png",
-      tag: payload.data?.tag || "smartfix",
-      data: payload.data || {}
-    });
-  });
-} catch (e) {
-  console.warn("[SW] FCM init failed:", e);
-}
+importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
+importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
 
+firebase.initializeApp({
+  apiKey: "AIzaSyCOVtafPnyeSsWV2lE1GVeBmcL1gQhekH0",
+  authDomain: "smartfix-pd.firebaseapp.com",
+  projectId: "smartfix-pd",
+  storageBucket: "smartfix-pd.firebasestorage.app",
+  messagingSenderId: "514899077312",
+  appId: "1:514899077312:web:b9cbe99f38b6b09123a525"
+});
+
+const messaging = firebase.messaging();
+
+// Background message handler
+messaging.onBackgroundMessage(payload => {
+  console.log("[SW] background message:", payload);
+
+  // Data-only messages need manual notification display
+  const title = payload.notification?.title || payload.data?.title || "SmartFix";
+  const body = payload.notification?.body || payload.data?.body || "";
+
+  const options = {
+    body,
+    icon: "./icon-192.png",
+    badge: "./icon-192.png",
+    tag: payload.data?.tag || "smartfix",
+    data: payload.data || {},
+    requireInteraction: true,
+    vibrate: [200, 100, 200]
+  };
+
+  self.registration.showNotification(title, options);
+});
+
+// Notification click
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   event.waitUntil(
@@ -86,7 +95,7 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // Other assets → cache-first, then network (cache on success)
+  // Other assets → cache-first, then network
   event.respondWith(
     caches.match(req).then(cached => {
       if (cached) return cached;
